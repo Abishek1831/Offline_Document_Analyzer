@@ -1,0 +1,13 @@
+streamlit
+requests
+pandas
+numpy
+pdfplumber
+pypdf
+python-docx
+openpyxl
+sentence-transformers
+langchain-community
+langchain-core
+langchain-text-splitters
+chromadb
