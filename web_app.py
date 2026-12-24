@@ -536,42 +536,42 @@ st.markdown("""
    ════════════════════════════════════════ */
 :root {
   /* Backgrounds */
-  --bg-app:        #f7f5f1;
-  --bg-sidebar:    #fbfaf7;
-  --bg-chat:       #f7f5f1;
+  --bg-app:        #f5f7fb;
+  --bg-sidebar:    #f9fafc;
+  --bg-chat:       #f5f7fb;
   --bg-card:       #ffffff;
   --bg-input:      #ffffff;
   --bg-elevated:   #ffffff;
-  --bg-glass:      rgba(255,255,255,0.7);
+  --bg-glass:      rgba(255,255,255,0.78);
 
   /* Bubbles */
-  --bubble-user:        #2b2722;
-  --bubble-user-text:   #f7f5f1;
+  --bubble-user:        #3157d5;
+  --bubble-user-text:   #ffffff;
   --bubble-ai:          #ffffff;
-  --bubble-ai-border:   #e8e3da;
+  --bubble-ai-border:   #e6eaf2;
 
   /* Borders */
-  --border:        #e8e3da;
-  --border-mid:    #d8d1c4;
-  --border-bright: #cbc2b0;
-  --border-focus:  #b5562f;
-  --border-glow:   #b5562f;
+  --border:        #e6eaf2;
+  --border-mid:    #d8deea;
+  --border-bright: #c7cede;
+  --border-focus:  #3157d5;
+  --border-glow:   #3157d5;
 
   /* Accent — clay/terracotta, used sparingly */
-  --accent:        #b5562f;
-  --accent-light:  #c97142;
-  --teal:          #8a7a5c;
-  --accent-dim:    rgba(181,86,47,0.08);
-  --accent-glow:   rgba(181,86,47,0.18);
-  --shadow-glow:   0 0 0 3px rgba(181,86,47,0.12);
-  --shadow-glow-lg: 0 4px 18px rgba(181,86,47,0.16);
+  --accent:        #3157d5;
+  --accent-light:  #6f8df0;
+  --teal:          #14b8a6;
+  --accent-dim:    rgba(49,87,213,0.08);
+  --accent-glow:   rgba(49,87,213,0.16);
+  --shadow-glow:   0 0 0 3px rgba(49,87,213,0.10);
+  --shadow-glow-lg: 0 8px 28px rgba(49,87,213,0.12);
 
   /* Text */
-  --text-primary:   #1f1c17;
-  --text-secondary: #6b6357;
-  --text-muted:     #a39a89;
-  --text-user:      #f7f5f1;
-  --text-ai:        #1f1c17;
+  --text-primary:   #172033;
+  --text-secondary: #667085;
+  --text-muted:     #98a2b3;
+  --text-user:      #ffffff;
+  --text-ai:        #172033;
 
   /* Fonts */
   --font-sans:    'Inter', sans-serif;
@@ -621,9 +621,9 @@ header[data-testid="stHeader"] { box-shadow: none !important; }
 
 /* Constrain main content to a readable chat column */
 .block-container {
-  max-width: 760px !important;
-  padding-top: 1.4rem !important;
-  padding-bottom: 7rem !important;
+  max-width: 840px !important;
+  padding-top: 1.15rem !important;
+  padding-bottom: 8rem !important;
   margin: 0 auto !important;
 }
 
@@ -633,8 +633,9 @@ header[data-testid="stHeader"] { box-shadow: none !important; }
 section[data-testid="stSidebar"] {
   background: var(--bg-sidebar) !important;
   border-right: 1px solid var(--border) !important;
+  box-shadow: 12px 0 40px rgba(23,32,51,0.025) !important;
 }
-section[data-testid="stSidebar"] > div { padding-top: .6rem !important; }
+section[data-testid="stSidebar"] > div { padding: .75rem .55rem 1.2rem !important; }
 section[data-testid="stSidebar"] * { color: var(--text-secondary) !important; }
 section[data-testid="stSidebar"] h1,
 section[data-testid="stSidebar"] h2,
@@ -694,9 +695,10 @@ section[data-testid="stSidebar"] div[data-testid="stButton"]:has(button:contains
   display: flex;
   align-items: center;
   gap: .7rem;
-  padding: .3rem .1rem .9rem;
+  padding: .55rem .65rem .75rem;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 1rem;
+  margin-bottom: .85rem;
+  border-radius: 12px 12px 0 0;
 }
 .topbar-left { display: flex; align-items: center; gap: .7rem; }
 .topbar h1 {
@@ -883,8 +885,10 @@ div[data-testid="stBottom"] > div {
   background: var(--bg-app) !important;
 }
 div[data-testid="stBottomBlockContainer"] {
-  max-width: 760px !important;
+  max-width: 840px !important;
   margin: 0 auto !important;
+  padding-left: .75rem !important;
+  padding-right: .75rem !important;
 }
 
 /* ════════════════════
@@ -969,13 +973,21 @@ div[data-testid="stBottomBlockContainer"] {
    ════════════════════ */
 .welcome {
   text-align: center;
-  padding: 4rem 1rem 2rem;
+  padding: 2.8rem 1.25rem 1.75rem;
   animation: fadeUp .5s ease both;
 }
 .wi {
-  font-size: 2.6rem;
-  margin-bottom: 1rem;
-  display: inline-block;
+  width: 58px;
+  height: 58px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: .85rem;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: linear-gradient(145deg, #ffffff, #edf2ff);
+  box-shadow: 0 12px 30px rgba(49,87,213,0.10);
+  font-size: 1.8rem;
 }
 .welcome h2 {
   font-family: var(--font-display) !important;
@@ -1191,6 +1203,26 @@ a:hover { color: var(--accent-light) !important; }
   to   { opacity: 1; transform: translateY(0); }
 }
 
+@media (max-width: 900px) {
+  section[data-testid="stSidebar"] { min-width: 250px !important; max-width: 250px !important; }
+  .block-container { padding-left: 1.25rem !important; padding-right: 1.25rem !important; }
+  .wa-bubble { max-width: 88%; }
+  .stats-row { gap: .35rem; }
+  .stat-box { padding: .45rem .35rem; }
+}
+
+@media (max-width: 640px) {
+  section[data-testid="stSidebar"] { min-width: 220px !important; max-width: 220px !important; }
+  .block-container { max-width: 100% !important; padding-left: .75rem !important; padding-right: .75rem !important; }
+  .topbar { padding-left: .25rem; }
+  .topbar h1 { font-size: 1.05rem !important; }
+  .wa-bubble { max-width: 92%; font-size: .86rem; }
+  .welcome { padding-top: 2rem; }
+  .welcome h2 { font-size: 1.35rem !important; }
+  .stats-row { display: grid; grid-template-columns: repeat(2, 1fr); }
+  div[data-testid="stBottomBlockContainer"] { padding-left: .25rem !important; padding-right: .25rem !important; }
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -1267,11 +1299,11 @@ def switch_conversation(conv_id: str):
 with st.sidebar:
     # Logo + model selector
     st.markdown("""
-    <div style="padding:.5rem 0 1rem;display:flex;align-items:center;gap:.6rem">
-      <span style="font-size:1.4rem">🧠</span>
+    <div style="padding:.35rem .15rem 1rem;display:flex;align-items:center;gap:.65rem">
+      <span style="width:38px;height:38px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;background:#edf2ff;border:1px solid #dde5fb;font-size:1.15rem">🧠</span>
       <div>
         <div style="font-size:1rem;font-weight:700;color:var(--text-primary);font-family:var(--font-display);letter-spacing:-.01em">Second Brain</div>
-        <div style="font-size:.58rem;color:var(--text-muted);letter-spacing:.09em;text-transform:uppercase;margin-top:.06rem;font-family:var(--font-mono)">Offline Document Assistant</div>
+        <div style="font-size:.58rem;color:var(--text-muted);letter-spacing:.09em;text-transform:uppercase;margin-top:.12rem;font-family:var(--font-mono)">Offline document assistant</div>
       </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1303,7 +1335,7 @@ with st.sidebar:
     st.divider()
 
     # New Chat
-    if st.button("✏️  New Chat", use_container_width=True):
+    if st.button("＋  New Chat", use_container_width=True, type="primary"):
         save_current()
         conv_id = new_conversation()
         st.session_state["conv_id"]       = conv_id
@@ -1407,10 +1439,9 @@ with col_tb:
     st.markdown(f"""
     <div class="topbar">
       <div class="topbar-left">
-        <span style="font-size:1.3rem">🧠</span>
         <div>
-          <h1>Second Brain</h1>
-          <div class="conv-title-bar">{current_title} · {st.session_state['model']}</div>
+          <h1>{html.escape(current_title)}</h1>
+          <div class="conv-title-bar"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#14b8a6;margin-right:.35rem"></span>Ollama · {html.escape(st.session_state['model'])}</div>
         </div>
       </div>
     </div>
@@ -1502,25 +1533,28 @@ if not messages:
         st.markdown("""
         <div class="welcome">
           <div class="wi">🧠</div>
-          <h2>Your Second Brain is empty</h2>
-          <p>Open <b>Knowledge Base</b> in the sidebar and upload your PDFs.</p>
+          <h2>Build your knowledge base</h2>
+          <p>Upload a PDF from <b>Knowledge Base</b>, then ask questions across all your documents.</p>
+          <div style="margin:1.25rem auto 0;max-width:420px;border:1px dashed var(--border-bright);border-radius:14px;padding:.8rem 1rem;color:var(--text-muted);font-size:.78rem">
+            100% local · Powered by Ollama
+          </div>
         </div>""", unsafe_allow_html=True)
     else:
         st.markdown("""
         <div class="welcome">
-          <div class="wi">💬</div>
-          <h2>What do you want to know?</h2>
-          <p>Type below or pick a suggestion. Use @filename to search a specific file.</p>
+          <div class="wi">✦</div>
+          <h2>What would you like to explore?</h2>
+          <p>Ask a question, summarize a topic, or compare details across your documents.</p>
         </div>""", unsafe_allow_html=True)
         sug = [
             ("📝","Summarize the document"),
             ("📊","Show all data from tables"),
             ("🔍","What are the main points?"),
-            ("📈","Who scored the highest?"),
-            ("🗂","List all files and their topics"),
             ("💡","What are the key findings?"),
+            ("📈","Find important trends"),
+            ("🗂","List files and topics"),
         ]
-        cols = st.columns(2)
+        cols = st.columns(3)
         for i,(icon,text) in enumerate(sug):
             with cols[i%2]:
                 st.markdown('<div class="sug-btn">', unsafe_allow_html=True)
