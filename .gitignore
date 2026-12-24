@@ -1,0 +1,29 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# Local databases and indexes
+chroma_final/
+local_index/
+second_brain_db/
+
+# Temporary files
+tmp_demo/
+tmp_pdfs/
+tmp_uploads/
+
+# User data
+uploads/
+conversations/
+knowledge_base/
+
+# Environment variables
+.env
+.env.*
+
+# System
+.DS_Store
