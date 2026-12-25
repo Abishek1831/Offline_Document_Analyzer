@@ -1,4 +1,4 @@
-streamlit
+streamlit>=1.60,<1.61
 requests
 pandas
 numpy
@@ -7,7 +7,7 @@ pypdf
 python-docx
 openpyxl
 sentence-transformers
-langchain-community
-langchain-core
-langchain-text-splitters
+langchain-community>=0.3,<0.4
+langchain-core>=0.3.86,<0.4
+langchain-text-splitters>=0.3,<0.4
 chromadb
