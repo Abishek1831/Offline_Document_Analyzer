@@ -1,5 +1,7 @@
 # SecondBrain — Offline Document Analyzer (Obsidian Neural Edition)
 
+**Live Demo (Interactive Preview):** [https://offlineai-nine.vercel.app/](https://offlineai-nine.vercel.app/)
+
 An offline AI document intelligence workspace powered by **React + TypeScript + Tailwind CSS**, **FastAPI**, **ChromaDB**, **Ollama**, and `sentence-transformers/all-MiniLM-L6-v2` embeddings. Everything runs locally on your machine — no cloud API or paid keys required.
 
 ---
