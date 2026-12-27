@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import uuid
 import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+# Force offline mode for cached HuggingFace embedding models so requests
+# never hang or fail with httpx closed-client errors in offline environments.
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 import pandas as pd
 import pdfplumber
@@ -79,16 +85,35 @@ _db = None
 def get_db() -> Chroma:
     global _embeddings, _db
     if _db is None:
-        _embeddings = HuggingFaceEmbeddings(
-            model_name=EMBED_MODEL,
-            model_kwargs={"device": "cpu"},
-            encode_kwargs={"normalize_embeddings": True},
-        )
-        _db = Chroma(
-            collection_name="second_brain",
-            embedding_function=_embeddings,
-            persist_directory=CHROMA_DIR,
-        )
+        try:
+            _embeddings = HuggingFaceEmbeddings(
+                model_name=EMBED_MODEL,
+                model_kwargs={"device": "cpu", "local_files_only": True},
+                encode_kwargs={"normalize_embeddings": True},
+            )
+        except Exception:
+            os.environ["HF_HUB_OFFLINE"] = "0"
+            os.environ["TRANSFORMERS_OFFLINE"] = "0"
+            _embeddings = HuggingFaceEmbeddings(
+                model_name=EMBED_MODEL,
+                model_kwargs={"device": "cpu"},
+                encode_kwargs={"normalize_embeddings": True},
+            )
+        try:
+            _db = Chroma(
+                collection_name="second_brain",
+                embedding_function=_embeddings,
+                persist_directory=CHROMA_DIR,
+            )
+            # Probe collection metadata to detect legacy ChromaDB schema mismatches
+            _db.get(limit=1)
+        except Exception:
+            fallback_dir = str(ROOT_DIR / "second_brain_db_v2")
+            _db = Chroma(
+                collection_name="second_brain",
+                embedding_function=_embeddings,
+                persist_directory=fallback_dir,
+            )
     return _db
 
 
@@ -306,54 +331,76 @@ def _source_stats(db: Chroma, source: str) -> dict:
 
 
 # ── Routing ───────────────────────────────────────────────────────────────────
-def _parse_at_mention(question: str, sources: list[str]) -> tuple[str, str | None]:
-    m = re.search(r"@(\S+)", question)
-    if m:
-        needle = m.group(1).lower()
+def _parse_at_mentions(question: str, sources: list[str]) -> tuple[str, list[str]]:
+    mentions = re.findall(r"@(\S+)", question)
+    matched: list[str] = []
+    clean = question
+    for raw in mentions:
+        needle = raw.lower()
         for src in sources:
             if needle in src.lower():
-                clean = question.replace(m.group(0), "").strip()
-                return clean or question, src
-    return question, None
+                if src not in matched:
+                    matched.append(src)
+                clean = clean.replace(f"@{raw}", "")
+                break
+    clean = re.sub(r"\s+", " ", clean).strip()
+    return (clean or question), matched
 
 
-def _build_route(question: str, source_filter: str | None, db: Chroma) -> dict[str, Any]:
+def _chroma_source_filter(active_filters: list[str]) -> dict[str, Any] | None:
+    if len(active_filters) == 1:
+        return {"source": {"$eq": active_filters[0]}}
+    if len(active_filters) > 1:
+        return {"source": {"$in": active_filters}}
+    return None
+
+
+def _build_route(question: str, active_filters: list[str], db: Chroma) -> dict[str, Any]:
     q_low = question.lower().strip()
     sources = _all_sources(db)
 
-    def _target_path() -> Path | None:
-        if source_filter and (KB_DIR / source_filter).exists():
-            return KB_DIR / source_filter
+    def _target_paths() -> list[Path]:
+        if active_filters:
+            return [KB_DIR / s for s in active_filters if (KB_DIR / s).exists()]
         if sources and (KB_DIR / sources[0]).exists():
-            return KB_DIR / sources[0]
-        return None
+            return [KB_DIR / sources[0]]
+        return []
 
-    # Summary
-    if any(w in q_low for w in ["summarize", "summary", "overview", "what is this", "about this", "main topic"]):
-        tp = _target_path()
-        if tp:
-            txt = _full_text(tp)[:6500]
+    # Summary / Comparison across one or multiple selected docs
+    if any(w in q_low for w in ["summarize", "summary", "overview", "what is this", "about this", "main topic", "compare", "comparison", "difference"]):
+        paths = _target_paths()
+        if paths:
+            per_doc_budget = max(1200, 7500 // max(len(paths), 1))
+            sections = []
+            cites = []
+            for tp in paths[:6]:
+                txt = _full_text(tp)[:per_doc_budget]
+                sections.append(f"=== Document: {tp.name} ===\n{txt}")
+                cites.append({"source": tp.name, "page": 0})
+            combined = "\n\n".join(sections)
+            lbl = "Multi-Doc Analysis" if len(paths) > 1 else "Summary"
             return {
-                "label": "Summary",
+                "label": lbl,
                 "system": (
-                    "Provide a crisp, well-structured summary with key takeaways, bullet points, "
-                    f"and important facts from this document ({tp.name}):\n\n{txt}"
+                    "Provide a crisp, well-structured answer with key takeaways, bullet points, "
+                    "and comparisons where multiple documents are present.\n\n" + combined
                 ),
                 "user_msg": question,
-                "sources": [{"source": tp.name, "page": 0}],
-                "num_predict": 1024,
+                "sources": cites,
+                "num_predict": 1200,
             }
 
     # Full Content
     if any(w in q_low for w in ["full content", "full pdf", "entire document", "whole document", "full text"]):
-        tp = _target_path()
-        if tp:
-            txt = _full_text(tp)[:6500]
+        paths = _target_paths()
+        if paths:
+            per_doc_budget = max(1500, 7000 // max(len(paths), 1))
+            sections = [f"=== {tp.name} ===\n{_full_text(tp)[:per_doc_budget]}" for tp in paths[:4]]
             return {
                 "label": "Full Content",
-                "system": f"Present the following document content cleanly organized by section/page:\n\n{txt}",
+                "system": "Present the following document content cleanly organized by document and section:\n\n" + "\n\n".join(sections),
                 "user_msg": "Present the full document content clearly.",
-                "sources": [{"source": tp.name, "page": 0}],
+                "sources": [{"source": tp.name, "page": 0} for tp in paths[:4]],
                 "num_predict": 2048,
             }
 
@@ -361,9 +408,10 @@ def _build_route(question: str, source_filter: str | None, db: Chroma) -> dict[s
     num_kws = ["above", "below", "more than", "less than", "greater", "fewer", "at least", "at most", "marks", "grade", "rank", "highest", "lowest", "top", "count", "average", "total", "table", "row", "column"]
     if any(w in q_low for w in num_kws) or re.search(r"\b\d+\b", question):
         try:
+            src_where = _chroma_source_filter(active_filters)
             where = (
-                {"$and": [{"source": {"$eq": source_filter}}, {"doc_type": {"$eq": "table"}}]}
-                if source_filter
+                {"$and": [src_where, {"doc_type": {"$eq": "table"}}]}
+                if src_where
                 else {"doc_type": {"$eq": "table"}}
             )
             r = db.get(where=where, include=["documents", "metadatas"])
@@ -372,7 +420,7 @@ def _build_route(question: str, source_filter: str | None, db: Chroma) -> dict[s
             tdocs = []
         if tdocs:
             blocks, used, total_len = [], [], 0
-            for d in tdocs[:5]:
+            for d in tdocs[:6]:
                 lines = []
                 try:
                     df = pd.read_csv(io.StringIO(d.page_content))
@@ -382,7 +430,7 @@ def _build_route(question: str, source_filter: str | None, db: Chroma) -> dict[s
                 except Exception:
                     lines.append(d.page_content[:2000])
                 blk = "\n".join(lines)
-                if total_len + len(blk) > 6000 and used:
+                if total_len + len(blk) > 6500 and used:
                     break
                 blocks.append(blk)
                 used.append({"source": d.metadata.get("source", "?"), "page": int(d.metadata.get("page", 0))})
@@ -391,17 +439,19 @@ def _build_route(question: str, source_filter: str | None, db: Chroma) -> dict[s
                 "label": "Table Analysis",
                 "system": "You are a precise data analyst. Answer accurately using the structured table data below.\n\n" + "\n\n".join(blocks),
                 "user_msg": question,
-                "sources": used[:3],
+                "sources": used[:4],
                 "num_predict": 1024,
             }
 
-    # RAG
+    # RAG (single or multi-doc)
     try:
-        sk: dict[str, Any] = {"k": K_CHUNKS}
-        if source_filter:
-            sk["filter"] = {"source": {"$eq": source_filter}}
+        k_val = max(K_CHUNKS, len(active_filters) * 3) if active_filters else K_CHUNKS
+        sk: dict[str, Any] = {"k": min(k_val, 12)}
+        src_where = _chroma_source_filter(active_filters)
+        if src_where:
+            sk["filter"] = src_where
         chunks = db.as_retriever(
-            search_type="mmr", search_kwargs={**sk, "fetch_k": K_CHUNKS * 3, "lambda_mult": 0.7}
+            search_type="mmr", search_kwargs={**sk, "fetch_k": min(k_val * 3, 24), "lambda_mult": 0.7}
         ).invoke(question)
     except Exception:
         chunks = []
@@ -415,20 +465,23 @@ def _build_route(question: str, source_filter: str | None, db: Chroma) -> dict[s
             "num_predict": 1024,
         }
 
+    top_n = min(len(chunks), 6 if len(active_filters) > 1 else 4)
     ctx = "\n---\n".join(
         f"[{d.metadata.get('source', '')} p.{int(d.metadata.get('page', 0)) + 1}]\n{d.page_content[:650]}"
-        for d in chunks[:4]
+        for d in chunks[:top_n]
     )
+    lbl = "Multi-Doc RAG" if len(active_filters) > 1 else "RAG Answer"
     return {
-        "label": "RAG Answer",
+        "label": lbl,
         "system": (
             "You are SecondBrain, a sharp offline document intelligence assistant. "
-            "Use the retrieved excerpts below to provide a clear, grounded Markdown answer.\n\n"
+            "Use the retrieved excerpts below to provide a clear, grounded Markdown answer. "
+            "When excerpts come from multiple documents, cite each filename clearly.\n\n"
             f"Context:\n{ctx}"
         ),
         "user_msg": question,
-        "sources": [{"source": d.metadata.get("source", "?"), "page": int(d.metadata.get("page", 0))} for d in chunks[:4]],
-        "num_predict": 1024,
+        "sources": [{"source": d.metadata.get("source", "?"), "page": int(d.metadata.get("page", 0))} for d in chunks[:top_n]],
+        "num_predict": 1200 if len(active_filters) > 1 else 1024,
     }
 
 
@@ -451,6 +504,7 @@ class ChatStreamRequest(BaseModel):
     model: str = DEFAULT_MODEL
     style: str = "Balanced"
     source_filter: str | None = None
+    source_filters: list[str] | None = None
     regenerate: bool = False
 
 
@@ -647,6 +701,12 @@ def chat_stream(req: ChatStreamRequest):
     sources = _all_sources(db)
     messages: list[dict] = data.get("messages", [])
 
+    base_filters: list[str] = []
+    if req.source_filters:
+        base_filters = [s for s in req.source_filters if s in sources]
+    elif req.source_filter and req.source_filter in sources:
+        base_filters = [req.source_filter]
+
     if req.regenerate:
         if messages and messages[-1].get("role") == "assistant":
             messages.pop()
@@ -654,12 +714,13 @@ def chat_stream(req: ChatStreamRequest):
         if not last_u:
             raise HTTPException(400, "No user message to regenerate")
         clean_q = last_u["content"]
-        active_filter = req.source_filter or data.get("source_filter")
+        stored_filters = data.get("source_filters") or ([data["source_filter"]] if data.get("source_filter") else [])
+        active_filters = base_filters or stored_filters
     else:
-        clean_q, mentioned = _parse_at_mention(req.message.strip(), sources)
-        active_filter = mentioned or req.source_filter
-        if mentioned:
-            data["source_filter"] = mentioned
+        clean_q, mentioned = _parse_at_mentions(req.message.strip(), sources)
+        active_filters = list(dict.fromkeys(base_filters + mentioned))
+        data["source_filters"] = active_filters
+        data["source_filter"] = active_filters[0] if len(active_filters) == 1 else None
         messages.append({
             "role": "user",
             "content": clean_q,
@@ -676,13 +737,13 @@ def chat_stream(req: ChatStreamRequest):
         for m in messages[:-1]
         if m.get("role") in ("user", "assistant")
     ]
-    route = _build_route(clean_q, active_filter, db)
+    route = _build_route(clean_q, active_filters, db)
     opts = STYLE_PRESETS.get(req.style, STYLE_PRESETS["Balanced"])
     ollama_msgs = [{"role": h["role"], "content": h["content"]} for h in history_for_llm[-6:]]
     ollama_msgs.append({"role": "user", "content": f"{route['system']}\n\n{route['user_msg']}"})
 
     def event_gen():
-        yield f"data: {json.dumps({'type': 'meta', 'label': route['label'], 'sources': route['sources'], 'title': data['title'], 'source_filter': data.get('source_filter')})}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'label': route['label'], 'sources': route['sources'], 'title': data['title'], 'source_filter': data.get('source_filter'), 'source_filters': active_filters})}\n\n"
         full_answer = []
         try:
             with requests.post(
