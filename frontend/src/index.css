@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  font-family: var(--font-sans);
+  background:
+    radial-gradient(900px 440px at 55% -12%, rgba(99, 102, 241, 0.16), transparent 65%),
+    radial-gradient(640px 340px at 90% 5%, rgba(34, 211, 238, 0.09), transparent 60%),
+    #080a0f;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #232a3a;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334057;
+}
+
+/* Markdown styling inside AI answer cards */
+.sb-markdown p {
+  margin: 0.45rem 0;
+  line-height: 1.7;
+  color: #e2e8f0;
+}
+.sb-markdown h1,
+.sb-markdown h2,
+.sb-markdown h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: #f8fafc;
+  margin: 0.85rem 0 0.4rem;
+}
+.sb-markdown ul,
+.sb-markdown ol {
+  margin: 0.4rem 0 0.5rem 1.25rem;
+  color: #e2e8f0;
+}
+.sb-markdown li {
+  margin: 0.25rem 0;
+  line-height: 1.65;
+}
+.sb-markdown ul {
+  list-style-type: disc;
+}
+.sb-markdown ol {
+  list-style-type: decimal;
+}
+.sb-markdown strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+.sb-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  background: #1c2333;
+  color: #67e8f9;
+  border: 1px solid #2b354a;
+  border-radius: 6px;
+  padding: 0.1rem 0.35rem;
+}
+.sb-markdown pre {
+  background: #05070b;
+  border: 1px solid #1f2738;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  margin: 0.65rem 0;
+}
+.sb-markdown pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #a5f3fc;
+}
+.sb-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.6rem 0;
+  font-size: 0.84rem;
+}
+.sb-markdown th,
+.sb-markdown td {
+  border: 1px solid #232c3d;
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+.sb-markdown th {
+  background: #161c29;
+  color: #f1f5f9;
+  font-weight: 600;
+}

@@ -1,30 +1,30 @@
-# SecondBrain — Offline Document Analyzer
+# SecondBrain — Offline Document Analyzer (Obsidian Neural Edition)
 
-An offline AI document assistant powered by **Ollama**, **Streamlit**, **ChromaDB**, and `sentence-transformers/all-MiniLM-L6-v2` embeddings. Ask questions, summarize PDFs, inspect extracted tables, and keep persistent conversation history entirely on your machine.
+An offline AI document intelligence workspace powered by **React + TypeScript + Tailwind CSS**, **FastAPI**, **ChromaDB**, **Ollama**, and `sentence-transformers/all-MiniLM-L6-v2` embeddings.
 
-## Features (`web_app.py`)
-- **Offline RAG**: Uploads PDFs into a local ChromaDB vector store (`./second_brain_db`) using `pdfplumber` for text and table extraction.
-- **Query Routing**: Automatic routing for Document Summary, Full Content, Table Analysis, MMR RAG search, and general chat fallback.
-- **Persistent Conversations**: Auto-titled chat history grouped by date (`./conversations`), plus Markdown export.
-- **File Filtering**: Filter by document in the sidebar or inline with `@filename`.
-- **Ollama Streaming**: Streams responses token-by-token and lets you switch between locally installed Ollama models.
-- **Controls**: Regenerate the latest response and give thumbs up/down feedback.
+## Architecture
 
-> `app.py` is an earlier prototype supporting `.pdf`, `.txt`, `.docx`, `.csv`, and `.xlsx` via a flat JSON/NumPy index (`./local_index`) and a local folder picker.
+- **`frontend/`** — Modern **React 18 + Vite + TypeScript + Tailwind CSS v4** workspace featuring:
+  - **Chat**: Structured prompt & answer cards, GFM Markdown rendering, SSE token streaming, `@filename` targeting, response style presets (*Precise / Balanced / Creative*), thumbs up/down feedback, one-click clipboard copy, regenerate, inline rename, pin, search, and Markdown export.
+  - **Documents**: Drag-and-drop multi-file uploader supporting **PDF, TXT, DOCX, CSV, and XLSX**, document cards with *Chat / Summary / Inspect* quick actions, and a Chunk & Table Inspector.
+  - **Analytics**: Workspace KPIs, chunks-per-document distribution, live Ollama health monitor, and bulk conversation JSON export.
+- **`backend/`** — **FastAPI** server exposing REST + SSE streaming endpoints while reusing the local `./second_brain_db` ChromaDB collection, `./knowledge_base`, and `./conversations`.
+- **`web_app.py`** — Redesigned Streamlit Obsidian Neural edition (alternative Python-only UI).
+- **`app.py`** — Original Streamlit prototype with a flat JSON/NumPy index.
 
-## Setup
+## Setup & Run
 
 ### 1. Prerequisites
 - Python 3.10+
+- Node.js 18+
 - [Ollama](https://ollama.com/) installed and running locally
 
-Pull a model (default is `gemma3:1b` for `web_app.py`, `llama3` for `app.py`):
 ```bash
 ollama pull gemma3:1b
 ollama serve
 ```
 
-### 2. Install Dependencies
+### 2. Backend (FastAPI)
 ```bash
 python -m venv .venv
 # Windows
@@ -33,16 +33,19 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
+uvicorn backend.main:app --reload --port 8000
 ```
 
-### 3. Run the App
-Primary app (ChromaDB + persistent chat):
+### 3. Frontend (React + Vite + TypeScript)
+In a second terminal:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173`. Vite proxies `/api` requests directly to `http://localhost:8000`.
+
+### Optional: Streamlit UI
 ```bash
 streamlit run web_app.py
 ```
-
-Legacy prototype (multi-format folder index):
-```bash
-streamlit run app.py
-```
-For `app.py`, demo login credentials default to `admin` / `1234` and can be overridden with the `DEMO_USERNAME` and `DEMO_PASSWORD` environment variables.
