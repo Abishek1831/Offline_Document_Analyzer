@@ -1,3 +1,4 @@
+import html
 import os
 import re
 import json
@@ -13,7 +14,6 @@ import streamlit as st
 from pypdf import PdfReader
 from docx import Document as DocxDocument
 from sentence_transformers import SentenceTransformer
-from tkinter import Tk, filedialog
 from openpyxl import load_workbook
 
 # ----------------------------
@@ -32,8 +32,8 @@ CHUNK_SIZE    = 700
 CHUNK_OVERLAP = 100
 TOP_K = 6
 
-DEMO_USERNAME = "admin"
-DEMO_PASSWORD = "1234"
+DEMO_USERNAME = os.getenv("DEMO_USERNAME", "admin")
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "1234")
 
 OLLAMA_BASE = "http://localhost:11434"
 DEFAULT_MODEL = "llama3"
@@ -488,6 +488,10 @@ def build_index(folders, progress_callback=None):
     return chunk_records, embeddings, files
 
 def choose_folder():
+    try:
+        from tkinter import Tk, filedialog
+    except ImportError:
+        return ""
     q = queue.Queue()
     def _pick():
         root = Tk(); root.withdraw()
@@ -797,19 +801,19 @@ for msg in st.session_state.messages:
         st.markdown(f"""
         <div class='msg-row user-row'>
             <div class='avatar user-av'>👤</div>
-            <div class='msg-content'>{content}</div>
+            <div class='msg-content'>{html.escape(content)}</div>
         </div>
         """, unsafe_allow_html=True)
     else:
         source_pills = ""
         if sources:
             source_pills = "<div style='margin-top:12px;'>" + \
-                "".join(f"<span class='source-pill'>📄 {s}</span>" for s in sources) + \
+                "".join(f"<span class='source-pill'>📄 {html.escape(str(s))}</span>" for s in sources) + \
                 "</div>"
         st.markdown(f"""
         <div class='msg-row bot-row'>
             <div class='avatar bot-av'>🧠</div>
-            <div class='msg-content'>{content}{source_pills}</div>
+            <div class='msg-content'>{html.escape(content)}{source_pills}</div>
         </div>
         """, unsafe_allow_html=True)
 

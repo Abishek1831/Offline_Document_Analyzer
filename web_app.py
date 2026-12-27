@@ -17,7 +17,6 @@ import html, io, re, warnings, requests, json, uuid
 import pandas as pd
 import pdfplumber
 import streamlit as st
-import streamlit.components.v1 as components
 from pathlib import Path
 from datetime import datetime, timedelta
 warnings.filterwarnings("ignore")
@@ -344,47 +343,23 @@ def retrieve_chunks(question: str, source_filter, db) -> list:
     except Exception:
         return []
 
-def pandas_filter(question: str, db, source_filter) -> tuple:
-    nums = re.findall(r"\b(\d+(?:\.\d+)?)\b", question)
-    if not nums:
-        return "", []
-    threshold = float(nums[0])
-    q  = question.lower()
-    op = (">"  if any(w in q for w in ["above","more than","greater","over","exceed"]) else
-          "<"  if any(w in q for w in ["below","less than","under","fewer"])           else
-          ">=" if any(w in q for w in ["at least","minimum","or above","or more"])     else
-          "<=" if any(w in q for w in ["at most","maximum","or below","or less"])      else None)
-    if not op:
-        return "", []
-    try:
-        where = ({"$and": [{"source": {"$eq": source_filter}}, {"doc_type": {"$eq": "table"}}]}
-                 if source_filter else {"doc_type": {"$eq": "table"}})
-        r = db.get(where=where, include=["documents", "metadatas"])
-        tdocs = [Document(page_content=d, metadata=m)
-                 for d, m in zip(r.get("documents", []), r.get("metadatas", []))]
-    except Exception:
-        return "", []
-    results, used = [], []
-    for doc in tdocs:
-        try:
-            df = pd.read_csv(io.StringIO(doc.page_content))
-            if df.empty:
-                continue
-            for col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="ignore")
-            for nc in df.select_dtypes(include="number").columns:
-                sub = df.query(f"`{nc}` {op} {threshold}")
-                if not sub.empty:
-                    pg  = int(doc.metadata.get("page", 0)) + 1
-                    src = doc.metadata.get("source", "")
-                    results.append(
-                        f"📄 **{src}** — Page {pg}\n`{nc} {op} {threshold}`\n\n"
-                        + sub.to_string(index=False) + f"\n\n*{len(sub)} record(s) found*"
-                    )
-                    used.append(doc)
-        except Exception:
-            continue
-    return ("\n\n---\n\n".join(results), used) if results else ("", [])
+def format_message_html(text: str) -> str:
+    """Escape HTML and safely render basic Markdown (code blocks, inline code, bold, italic)."""
+    safe = html.escape(text)
+    code_blocks: list[str] = []
+
+    def _stash_block(m):
+        idx = len(code_blocks)
+        code_blocks.append(f"<pre><code>{m.group(2)}</code></pre>")
+        return f"\x00CODEBLOCK{idx}\x00"
+
+    safe = re.sub(r"```([a-zA-Z0-9_+-]*)\n?(.*?)```", _stash_block, safe, flags=re.DOTALL)
+    safe = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", safe)
+    safe = re.sub(r"\*\*([^\*\n]+)\*\*", r"<strong>\1</strong>", safe)
+    safe = re.sub(r"(?<!\*)\*([^\*\n]+)\*(?!\*)", r"<em>\1</em>", safe)
+    for idx, block in enumerate(code_blocks):
+        safe = safe.replace(f"\x00CODEBLOCK{idx}\x00", block)
+    return safe
 
 
 def parse_at_mention(question: str, sources: list) -> tuple:
@@ -460,23 +435,32 @@ def route_question(question: str, source_filter, db, history: list, model: str) 
         except Exception:
             tdocs = []
         if tdocs:
-            # Convert CSV to clean readable format for the LLM
+            # Convert CSV tables to clean readable format for the LLM
             table_lines = []
-            for d in tdocs[:1]:
+            used_tdocs = []
+            total_len = 0
+            for d in tdocs[:5]:
+                block_lines = []
                 try:
                     df = pd.read_csv(io.StringIO(d.page_content))
                     src = d.metadata.get('source', '?')
                     pg = int(d.metadata.get('page', 0)) + 1
-                    table_lines.append(f"[{src} p.{pg}]")
+                    block_lines.append(f"[{src} p.{pg}]")
                     for _, row in df.iterrows():
                         parts = [f"{col}: {row[col]}" for col in df.columns]
-                        table_lines.append(" | ".join(parts))
+                        block_lines.append(" | ".join(parts))
                 except Exception:
-                    table_lines.append(d.page_content[:2000])
-            csv_ctx = "\n".join(table_lines)
+                    block_lines.append(d.page_content[:2000])
+                block = "\n".join(block_lines)
+                if total_len + len(block) > 6000 and used_tdocs:
+                    break
+                table_lines.append(block)
+                used_tdocs.append(d)
+                total_len += len(block)
+            csv_ctx = "\n\n".join(table_lines)
             return {"mode": "stream", "label": "📋 Table Analysis",
                     "system": f"You are a data analyst. Use the table data below to answer accurately. Identify the correct column based on the question and filter properly.\n\nTable data:\n{csv_ctx}",
-                    "user_msg": question, "sources": tdocs[:3]}
+                    "user_msg": question, "sources": used_tdocs[:3]}
 
     # RAG — top 3 chunks, 350 chars each for speed
     chunks = retrieve_chunks(question, source_filter, db)
@@ -510,12 +494,6 @@ def export_chat_md(messages: list, title: str) -> str:
         ts_line = f" · {ts}" if ts else ""
         lines.append(f"\n{role}{label}{ts_line}\n\n{m['content']}\n")
     return "\n".join(lines)
-
-
-# ══════════════════════════════════════════════
-#  COPY BUTTON (JS clipboard)
-# ══════════════════════════════════════════════
-
 
 
 # ══════════════════════════════════════════════
@@ -1388,18 +1366,21 @@ with st.sidebar:
     with st.expander("📁 Knowledge Base", expanded=False):
         uploaded = st.file_uploader("Add PDF", type=["pdf"], label_visibility="collapsed")
         if uploaded:
-            tmp = Path("./knowledge_base"); tmp.mkdir(exist_ok=True)
-            sp  = tmp / uploaded.name
-            sp.write_bytes(uploaded.read())
-            st.session_state["last_pdf"] = str(sp)
-            with st.spinner(f"Indexing…"):
-                res = ingest_pdf(str(sp), db)
-            if res["status"] == "ok":
-                st.success(f"✅ {res['source']}\n{res['text']} chunks · {res['tables']} tables")
-            elif res["status"] == "exists":
-                st.info(f"Already stored: **{res['source']}**")
-            else:
-                st.error("Could not extract content.")
+            upload_sig = (uploaded.name, uploaded.size)
+            if st.session_state.get("last_uploaded_sig") != upload_sig:
+                tmp = Path("./knowledge_base"); tmp.mkdir(exist_ok=True)
+                sp  = tmp / uploaded.name
+                sp.write_bytes(uploaded.read())
+                st.session_state["last_pdf"] = str(sp)
+                with st.spinner("Indexing…"):
+                    res = ingest_pdf(str(sp), db)
+                st.session_state["last_uploaded_sig"] = upload_sig
+                if res["status"] == "ok":
+                    st.success(f"✅ {res['source']}\n{res['text']} chunks · {res['tables']} tables")
+                elif res["status"] == "exists":
+                    st.info(f"Already stored: **{res['source']}**")
+                else:
+                    st.error("Could not extract content.")
 
         sources_list = get_all_sources(db)
         for src in sources_list:
@@ -1460,23 +1441,18 @@ with col_actions:
             use_container_width=True,
         )
 
-# ── Stats + file filter ───────────────────────
-col_s, col_f = st.columns([3, 1])
-with col_s:
-    if sources:
-        total_chunks = sum(get_source_stats(db, s)["total"] for s in sources)
-        total_tables = sum(get_source_stats(db, s)["tables"] for s in sources)
-        st.markdown(f"""
-        <div class="stats-row">
-          <div class="stat-box"><div class="stat-num">{len(sources)}</div><div class="stat-lbl">Files</div></div>
-          <div class="stat-box"><div class="stat-num">{total_chunks}</div><div class="stat-lbl">Chunks</div></div>
-          <div class="stat-box"><div class="stat-num">{total_tables}</div><div class="stat-lbl">Tables</div></div>
-          <div class="stat-box"><div class="stat-num">{len([m for m in st.session_state['messages'] if m.get('role')=='user'])}</div><div class="stat-lbl">Turns</div></div>
-        </div>
-        """, unsafe_allow_html=True)
-
-with col_f:
-    pass
+# ── Stats ────────────────────────────────────
+if sources:
+    total_chunks = sum(get_source_stats(db, s)["total"] for s in sources)
+    total_tables = sum(get_source_stats(db, s)["tables"] for s in sources)
+    st.markdown(f"""
+    <div class="stats-row">
+      <div class="stat-box"><div class="stat-num">{len(sources)}</div><div class="stat-lbl">Files</div></div>
+      <div class="stat-box"><div class="stat-num">{total_chunks}</div><div class="stat-lbl">Chunks</div></div>
+      <div class="stat-box"><div class="stat-num">{total_tables}</div><div class="stat-lbl">Tables</div></div>
+      <div class="stat-box"><div class="stat-num">{len([m for m in st.session_state['messages'] if m.get('role')=='user'])}</div><div class="stat-lbl">Turns</div></div>
+    </div>
+    """, unsafe_allow_html=True)
 
 
 # ─────────────────────────────────────────────
@@ -1484,7 +1460,6 @@ with col_f:
 # ─────────────────────────────────────────────
 user_input = st.chat_input(
     placeholder="Ask anything… or type @filename to search a specific file",
-    disabled=(not sources),
 )
 
 model = st.session_state["model"]
@@ -1555,8 +1530,8 @@ if not messages:
             ("🗂","List files and topics"),
         ]
         cols = st.columns(3)
-        for i,(icon,text) in enumerate(sug):
-            with cols[i%2]:
+        for i, (icon, text) in enumerate(sug):
+            with cols[i % 3]:
                 st.markdown('<div class="sug-btn">', unsafe_allow_html=True)
                 if st.button(f"{icon} {text}", key=f"sug_{i}", use_container_width=True):
                     ts = datetime.now().strftime("%H:%M")
@@ -1588,7 +1563,7 @@ else:
             st.markdown(f"""<div class="wa-row wa-right">
   <div class="wa-bubble wa-user">
     <div class="wa-text">{html.escape(content)}</div>
-    <div class="wa-meta">{ts}</div>
+    <div class="wa-meta">{html.escape(ts)}</div>
   </div>
 </div>""", unsafe_allow_html=True)
         else:
@@ -1603,17 +1578,40 @@ else:
                     if k not in seen:
                         seen.add(k)
                         pg = int(p)+1 if isinstance(p,(int,float)) else p
-                        chips += f'<span class="src-chip">📄 {s} p.{pg}</span>'
+                        chips += f'<span class="src-chip">📄 {html.escape(str(s))} p.{html.escape(str(pg))}</span>'
                 if chips:
                     src_chips = f'<div class="wa-src">{chips}</div>'
             st.markdown(f"""<div class="wa-row wa-left">
   <div class="wa-bubble wa-ai">
-    <div class="wa-label">{label}</div>
-    <div class="wa-text">{html.escape(content)}</div>
+    <div class="wa-label">{html.escape(label)}</div>
+    <div class="wa-text">{format_message_html(content)}</div>
     {src_chips}
-    <div class="wa-meta">{ts}</div>
+    <div class="wa-meta">{html.escape(ts)}</div>
   </div>
 </div>""", unsafe_allow_html=True)
+
+            # Action buttons (feedback + regenerate) on the latest assistant message
+            if not pending and i == len(history_slice) - 1:
+                cur_fb = feedback.get(msg_id)
+                a1, a2, a3, _ = st.columns([1, 1, 2, 10])
+                with a1:
+                    st.markdown('<div class="thumb">', unsafe_allow_html=True)
+                    if st.button("👍" if cur_fb != "up" else "👍✓", key=f"up_{msg_id}", help="Helpful"):
+                        st.session_state["feedback"][msg_id] = "up"
+                        st.rerun()
+                    st.markdown('</div>', unsafe_allow_html=True)
+                with a2:
+                    st.markdown('<div class="thumb">', unsafe_allow_html=True)
+                    if st.button("👎" if cur_fb != "down" else "👎✓", key=f"down_{msg_id}", help="Not helpful"):
+                        st.session_state["feedback"][msg_id] = "down"
+                        st.rerun()
+                    st.markdown('</div>', unsafe_allow_html=True)
+                with a3:
+                    st.markdown('<div class="thumb">', unsafe_allow_html=True)
+                    if st.button("🔄 Regenerate", key=f"regen_{msg_id}", help="Regenerate response"):
+                        st.session_state["regenerate"] = True
+                        st.rerun()
+                    st.markdown('</div>', unsafe_allow_html=True)
 
     # ── PENDING: Render user bubble + stream AI response NOW ──
     if pending:
@@ -1669,16 +1667,16 @@ else:
                 if k not in seen:
                     seen.add(k)
                     pg = int(p)+1 if isinstance(p,(int,float)) else p
-                    chips += f'<span class="src-chip">📄 {s} p.{pg}</span>'
+                    chips += f'<span class="src-chip">📄 {html.escape(str(s))} p.{html.escape(str(pg))}</span>'
             src_html = f'<div class="wa-src">{chips}</div>' if chips else ""
             ts = datetime.now().strftime("%H:%M")
-            safe = html.escape(content)
+            safe = format_message_html(content)
             return f"""<div class="wa-row wa-left">
   <div class="wa-bubble wa-ai">
-    <div class="wa-label">{label}</div>
+    <div class="wa-label">{html.escape(label)}</div>
     <div class="wa-text">{safe}</div>
     {src_html}
-    <div class="wa-meta">{ts}</div>
+    <div class="wa-meta">{html.escape(ts)}</div>
   </div>
 </div>"""
 
