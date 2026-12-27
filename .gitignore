@@ -7,11 +7,13 @@ __pycache__/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # Local databases and indexes
 chroma_final/
 local_index/
 second_brain_db/
+second_brain_db_v2/
 
 # Temporary files
 tmp_demo/
