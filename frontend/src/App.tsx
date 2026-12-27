@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from './api';
+import IntroPage from './components/IntroPage';
 import type {
   AnalyticsResponse,
   ChatMessage,
@@ -105,6 +106,7 @@ const SUGGESTIONS = [
 ];
 
 export default function App() {
+  const [showIntro, setShowIntro] = useState(true);
   const [view, setView] = useState<ViewTab>('chat');
   const [health, setHealth] = useState<HealthResponse>({ ollama_online: false, ollama_url: '', models: ['gemma3:1b'] });
   const [model, setModel] = useState('gemma3:1b');
@@ -419,14 +421,31 @@ export default function App() {
 
   const grouped = useMemo(() => groupByDate(conversations), [conversations]);
 
+  if (showIntro) {
+    return (
+      <IntroPage
+        onEnter={() => setShowIntro(false)}
+        ollamaOnline={health.ollama_online}
+        docCount={documents.length}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen overflow-hidden text-slate-100">
       {/* ── Sidebar ── */}
       <aside className="hidden w-72 shrink-0 flex-col border-r border-slate-800/80 bg-[#0C0F16]/95 md:flex">
-        <div className="flex items-center gap-3 px-4 pt-5 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 font-bold text-[#080A0F] shadow-lg shadow-indigo-500/30">
-            ◈
-          </div>
+        <button
+          type="button"
+          onClick={() => setShowIntro(true)}
+          className="flex items-center gap-3 px-4 pt-5 pb-4 text-left transition hover:opacity-90"
+          title="Back to Intro Page"
+        >
+          <img
+            src="/logo.svg"
+            alt="SecondBrain"
+            className="h-9 w-9 shrink-0 rounded-xl shadow-lg shadow-indigo-500/25"
+          />
           <div>
             <div className="font-display text-base font-bold leading-none tracking-tight text-white">
               SecondBrain
@@ -435,7 +454,7 @@ export default function App() {
               Obsidian Neural
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="px-3 pb-3">
           <button
@@ -727,9 +746,11 @@ export default function App() {
                 {messages.length === 0 ? (
                   <div className="pt-8 pb-6">
                     <div className="rounded-3xl border border-slate-800/90 bg-gradient-to-b from-[#141A26]/80 to-[#0E121B]/60 p-8 text-center shadow-2xl">
-                      <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-cyan-400 text-3xl font-bold text-[#080A0F] shadow-xl shadow-cyan-500/20">
-                        ◈
-                      </div>
+                      <img
+                        src="/logo.svg"
+                        alt="SecondBrain"
+                        className="mx-auto mb-5 h-16 w-16 rounded-2xl shadow-xl shadow-cyan-500/20"
+                      />
                       <h2 className="font-display text-3xl font-bold tracking-tight text-white">
                         Offline Document Intelligence
                       </h2>
