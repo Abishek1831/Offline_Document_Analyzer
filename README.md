@@ -2,41 +2,33 @@
 
 An offline AI document intelligence workspace powered by **React + TypeScript + Tailwind CSS**, **FastAPI**, **ChromaDB**, **Ollama**, and `sentence-transformers/all-MiniLM-L6-v2` embeddings.
 
-## Architecture
+## Quick Start (One-Click on Windows)
 
-- **`frontend/`** — Modern **React 18 + Vite + TypeScript + Tailwind CSS v4** workspace featuring:
-  - **Chat**: Structured prompt & answer cards, GFM Markdown rendering, SSE token streaming, `@filename` targeting, response style presets (*Precise / Balanced / Creative*), thumbs up/down feedback, one-click clipboard copy, regenerate, inline rename, pin, search, and Markdown export.
-  - **Documents**: Drag-and-drop multi-file uploader supporting **PDF, TXT, DOCX, CSV, and XLSX**, document cards with *Chat / Summary / Inspect* quick actions, and a Chunk & Table Inspector.
-  - **Analytics**: Workspace KPIs, chunks-per-document distribution, live Ollama health monitor, and bulk conversation JSON export.
-- **`backend/`** — **FastAPI** server exposing REST + SSE streaming endpoints while reusing the local `./second_brain_db` ChromaDB collection, `./knowledge_base`, and `./conversations`.
-- **`web_app.py`** — Redesigned Streamlit Obsidian Neural edition (alternative Python-only UI).
-- **`app.py`** — Original Streamlit prototype with a flat JSON/NumPy index.
+1. Install [Ollama](https://ollama.com/) and pull a model once:
+   ```bash
+   ollama pull gemma3:1b
+   ```
+2. Double-click **`setup.bat`** once to create `.venv`, install dependencies, and build the React UI.
+3. Double-click **`start.bat`** anytime (or create a Desktop shortcut to it) — it starts Ollama (if needed), launches SecondBrain on a **single port (`http://127.0.0.1:8000`)**, and opens your browser automatically!
 
-## Setup & Run
+## Features
 
-### 1. Prerequisites
-- Python 3.10+
-- Node.js 18+
-- [Ollama](https://ollama.com/) installed and running locally
+- **Intro Landing Page**: Opens with the custom SecondBrain SVG logo, live Ollama status, and indexed document count before entering the workspace.
+- **Chat**: Structured prompt & answer cards, GFM Markdown rendering, live SSE token streaming, **`@` multi-document mention popup** (select one or multiple docs to compare/analyze together), response style presets (*Precise / Balanced / Creative*), inline rename, pin/unpin, search, thumbs up/down feedback, copy, regenerate, and Markdown export.
+- **Documents**: Drag-and-drop multi-file uploader supporting **PDF, TXT, DOCX, CSV, and XLSX**, document library cards (*Chat / Summary / Inspect*), and a Chunk & Table Inspector.
+- **Analytics**: Workspace KPIs, chunks-per-document distribution, live Ollama health monitor, and bulk conversation JSON export.
 
-```bash
-ollama pull gemma3:1b
-ollama serve
-```
+## Manual Developer Mode
 
-### 2. Backend (FastAPI)
+### Backend (FastAPI)
 ```bash
 python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
-
+.venv\Scripts\activate      # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn backend.main:app --reload --port 8000
 ```
 
-### 3. Frontend (React + Vite + TypeScript)
+### Frontend (React + Vite Dev Server)
 In a second terminal:
 ```bash
 cd frontend
@@ -45,7 +37,7 @@ npm run dev
 ```
 Open `http://localhost:5173`. Vite proxies `/api` requests directly to `http://localhost:8000`.
 
-### Optional: Streamlit UI
+### Alternative Streamlit UI
 ```bash
 streamlit run web_app.py
 ```
