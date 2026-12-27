@@ -26,7 +26,7 @@ import pdfplumber
 import requests
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
@@ -798,3 +798,21 @@ def chat_stream(req: ChatStreamRequest):
         yield f"data: {json.dumps({'type': 'done', 'timestamp': ts_done, 'model': req.model})}\n\n"
 
     return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+# ── Serve Built React Frontend (Single-Port Production Mode) ──────────────────
+FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+
+if FRONTEND_DIST.exists():
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(404, "API route not found")
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        try:
+            candidate.relative_to(FRONTEND_DIST.resolve())
+        except ValueError:
+            raise HTTPException(403, "Forbidden")
+        if full_path and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
