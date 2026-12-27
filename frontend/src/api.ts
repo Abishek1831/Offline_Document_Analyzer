@@ -81,11 +81,18 @@ export const api = {
       message: string;
       model: string;
       style: ResponseStyle;
-      source_filter: string | null;
+      source_filter?: string | null;
+      source_filters?: string[];
       regenerate?: boolean;
     },
     handlers: {
-      onMeta?: (meta: { label: string; sources: SourceCitation[]; title: string; source_filter: string | null }) => void;
+      onMeta?: (meta: {
+        label: string;
+        sources: SourceCitation[];
+        title: string;
+        source_filter: string | null;
+        source_filters?: string[];
+      }) => void;
       onToken?: (token: string) => void;
       onDone?: (done: { timestamp: string; model: string }) => void;
     }

@@ -21,6 +21,7 @@ export interface ConversationSummary {
   created: string;
   pinned: boolean;
   source_filter: string | null;
+  source_filters?: string[];
   msg_count: number;
 }
 
@@ -30,6 +31,7 @@ export interface ConversationDetail {
   created: string;
   pinned: boolean;
   source_filter: string | null;
+  source_filters?: string[];
   messages: ChatMessage[];
 }
 

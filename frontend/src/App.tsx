@@ -115,7 +115,11 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [title, setTitle] = useState('New Chat');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
+  const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
+
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState('');
+  const [mentionIndex, setMentionIndex] = useState(0);
 
   const [documents, setDocuments] = useState<DocStat[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
@@ -135,6 +139,8 @@ export default function App() {
 
   const endRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const mentionBoxRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -185,7 +191,13 @@ export default function App() {
     setActiveId(detail.id);
     setTitle(detail.title);
     setMessages(detail.messages || []);
-    setSourceFilter(detail.source_filter ?? null);
+    if (detail.source_filters && detail.source_filters.length > 0) {
+      setSelectedDocs(detail.source_filters);
+    } else if (detail.source_filter) {
+      setSelectedDocs([detail.source_filter]);
+    } else {
+      setSelectedDocs([]);
+    }
   }, []);
 
   const createNewChat = useCallback(async () => {
@@ -193,7 +205,8 @@ export default function App() {
     setActiveId(created.id);
     setTitle(created.title);
     setMessages([]);
-    setSourceFilter(null);
+    setSelectedDocs([]);
+    setMentionOpen(false);
     setView('chat');
     await refreshConversations();
   }, [refreshConversations]);
@@ -226,6 +239,57 @@ export default function App() {
     scrollToBottom();
   }, [messages, streaming, scrollToBottom]);
 
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        mentionOpen &&
+        mentionBoxRef.current &&
+        !mentionBoxRef.current.contains(e.target as Node) &&
+        composerRef.current &&
+        !composerRef.current.contains(e.target as Node)
+      ) {
+        setMentionOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [mentionOpen]);
+
+  const filteredMentionDocs = useMemo(() => {
+    const q = mentionQuery.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter((d) => d.source.toLowerCase().includes(q));
+  }, [documents, mentionQuery]);
+
+  const toggleDoc = useCallback((source: string) => {
+    setSelectedDocs((prev) =>
+      prev.includes(source) ? prev.filter((s) => s !== source) : [...prev, source]
+    );
+  }, []);
+
+  const stripTrailingMentionToken = (val: string) =>
+    val.replace(/(?:^|\s)@[^\s@]*$/, (m) => (m.startsWith(' ') ? ' ' : ''));
+
+  const handleInputChange = (val: string) => {
+    setInput(val);
+    const match = val.match(/(?:^|\s)@([^\s@]*)$/);
+    if (match) {
+      setMentionOpen(true);
+      setMentionQuery(match[1]);
+      setMentionIndex(0);
+    } else {
+      setMentionOpen(false);
+      setMentionQuery('');
+    }
+  };
+
+  const selectDocFromMention = (source: string) => {
+    toggleDoc(source);
+    setInput((prev) => stripTrailingMentionToken(prev));
+    setMentionQuery('');
+    composerRef.current?.focus();
+  };
+
   const sendMessage = async (textOverride?: string, regenerate = false) => {
     const text = (textOverride ?? input).trim();
     if (streaming || (!text && !regenerate)) return;
@@ -239,6 +303,8 @@ export default function App() {
 
     const nowTs = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     setInput('');
+    setMentionOpen(false);
+    setMentionQuery('');
     setView('chat');
     setStreaming(true);
 
@@ -258,13 +324,16 @@ export default function App() {
           message: text,
           model,
           style,
-          source_filter: sourceFilter,
+          source_filter: selectedDocs.length === 1 ? selectedDocs[0] : null,
+          source_filters: selectedDocs,
           regenerate,
         },
         {
           onMeta: (meta) => {
             setTitle(meta.title);
-            if (meta.source_filter !== undefined) setSourceFilter(meta.source_filter);
+            if (meta.source_filters && meta.source_filters.length > 0) {
+              setSelectedDocs(meta.source_filters);
+            }
             setMessages((prev) => {
               const next = [...prev];
               const last = next[next.length - 1];
@@ -413,19 +482,50 @@ export default function App() {
           </div>
 
           <div>
-            <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-slate-500">
-              Document Scope
-            </label>
-            <select
-              value={sourceFilter ?? ''}
-              onChange={(e) => setSourceFilter(e.target.value || null)}
-              className="w-full rounded-lg border border-slate-700/80 bg-[#131823] px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-cyan-400"
-            >
-              <option value="">All Documents ({documents.length})</option>
-              {documents.map((d) => (
-                <option key={d.source} value={d.source}>{d.source}</option>
-              ))}
-            </select>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                Document Scope ({selectedDocs.length || 'All'})
+              </label>
+              {selectedDocs.length > 0 && (
+                <button
+                  onClick={() => setSelectedDocs([])}
+                  className="font-mono text-[10px] text-cyan-400 hover:text-cyan-300"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {documents.length === 0 ? (
+              <div className="rounded-lg border border-slate-800 bg-[#121621] px-2.5 py-2 text-[11px] text-slate-500">
+                Upload docs in Documents tab
+              </div>
+            ) : (
+              <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+                {documents.map((d) => {
+                  const checked = selectedDocs.includes(d.source);
+                  return (
+                    <button
+                      key={d.source}
+                      onClick={() => toggleDoc(d.source)}
+                      className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-[11px] transition ${
+                        checked
+                          ? 'border-cyan-500/40 bg-cyan-500/12 text-cyan-200'
+                          : 'border-slate-800/80 bg-[#121621] text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[9px] ${
+                          checked ? 'border-cyan-400 bg-cyan-400 text-[#080A0F]' : 'border-slate-600'
+                        }`}
+                      >
+                        {checked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{d.source}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -593,16 +693,33 @@ export default function App() {
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
               <div className="mx-auto max-w-4xl">
-                {sourceFilter && (
-                  <div className="mb-4 flex items-center justify-between rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-xs text-cyan-200">
-                    <span>
-                      Targeting answers to <strong>{sourceFilter}</strong>
-                    </span>
+                {selectedDocs.length > 0 && (
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-xs text-cyan-200">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 font-mono text-[11px] text-cyan-300">
+                        Active ({selectedDocs.length}):
+                      </span>
+                      {selectedDocs.map((docName) => (
+                        <span
+                          key={docName}
+                          className="inline-flex items-center gap-1 rounded-md border border-cyan-400/30 bg-[#0D1622] px-2 py-0.5 font-mono text-[11px] text-cyan-200"
+                        >
+                          <FileText className="h-3 w-3" /> {docName}
+                          <button
+                            onClick={() => toggleDoc(docName)}
+                            className="ml-0.5 text-cyan-400 hover:text-white"
+                            title={`Remove ${docName}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
                     <button
-                      onClick={() => setSourceFilter(null)}
+                      onClick={() => setSelectedDocs([])}
                       className="rounded-md px-2 py-0.5 font-semibold text-cyan-300 hover:bg-cyan-500/20"
                     >
-                      Clear
+                      Clear all
                     </button>
                   </div>
                 )}
@@ -688,8 +805,9 @@ export default function App() {
                               ).map((s) => (
                                 <button
                                   key={`${s.source}:${s.page}`}
-                                  onClick={() => { setSourceFilter(s.source); }}
+                                  onClick={() => toggleDoc(s.source)}
                                   className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] text-cyan-300 transition hover:bg-cyan-500/20"
+                                  title="Toggle this document in active scope"
                                 >
                                   <FileText className="h-3 w-3" /> {s.source} · p.{s.page + 1}
                                 </button>
@@ -745,33 +863,208 @@ export default function App() {
               </div>
             </div>
 
-            {/* Composer */}
-            <div className="border-t border-slate-800/70 bg-[#0A0D14]/90 px-4 py-4 backdrop-blur-md sm:px-8">
-              <form
-                onSubmit={(e) => { e.preventDefault(); sendMessage(); }}
-                className="mx-auto flex max-w-4xl items-end gap-2 rounded-2xl border border-slate-700/80 bg-[#121722] p-2 shadow-xl transition focus-within:border-cyan-400/70 focus-within:ring-2 focus-within:ring-cyan-500/15"
-              >
-                <textarea
-                  rows={1}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      sendMessage();
-                    }
-                  }}
-                  placeholder="Ask anything… or type @filename to target a specific document"
-                  className="max-h-36 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-white placeholder-slate-500 outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={streaming || !input.trim()}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 text-[#080A0F] transition hover:brightness-110 disabled:opacity-40"
+            {/* Composer + @ Mention Popup */}
+            <div className="border-t border-slate-800/70 bg-[#0A0D14]/90 px-4 py-3.5 backdrop-blur-md sm:px-8">
+              <div className="relative mx-auto max-w-4xl">
+                {mentionOpen && (
+                  <div
+                    ref={mentionBoxRef}
+                    className="absolute right-0 bottom-full left-0 z-50 mb-2 overflow-hidden rounded-2xl border border-cyan-500/35 bg-[#0F1420]/98 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                          @ Select Documents
+                        </span>
+                        <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
+                          {selectedDocs.length} selected
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {documents.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDocs(documents.map((d) => d.source));
+                              setInput((prev) => stripTrailingMentionToken(prev));
+                            }}
+                            className="rounded-md border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                          >
+                            Select all
+                          </button>
+                        )}
+                        {selectedDocs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDocs([])}
+                            className="rounded-md border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 hover:border-rose-500/50 hover:text-rose-200"
+                          >
+                            Clear
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInput((prev) => stripTrailingMentionToken(prev));
+                            setMentionOpen(false);
+                            composerRef.current?.focus();
+                          }}
+                          className="rounded-md bg-cyan-500/20 px-2 py-0.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-60 overflow-y-auto p-1.5">
+                      {filteredMentionDocs.length === 0 ? (
+                        <div className="px-3 py-4 text-center text-xs text-slate-400">
+                          {documents.length === 0
+                            ? 'No documents indexed yet. Upload files in the Documents tab first.'
+                            : `No documents match "${mentionQuery}"`}
+                        </div>
+                      ) : (
+                        filteredMentionDocs.map((doc, idx) => {
+                          const isSelected = selectedDocs.includes(doc.source);
+                          const isHighlighted = idx === mentionIndex;
+                          return (
+                            <button
+                              key={doc.source}
+                              type="button"
+                              onMouseEnter={() => setMentionIndex(idx)}
+                              onClick={() => selectDocFromMention(doc.source)}
+                              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
+                                isHighlighted
+                                  ? 'bg-indigo-500/20 ring-1 ring-indigo-500/40'
+                                  : isSelected
+                                  ? 'bg-cyan-500/10'
+                                  : 'hover:bg-slate-800/70'
+                              }`}
+                            >
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                  isSelected
+                                    ? 'border-cyan-400 bg-cyan-400 text-[#080A0F]'
+                                    : 'border-slate-600 bg-slate-900'
+                                }`}
+                              >
+                                {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                              </span>
+                              <span className="shrink-0 rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-300">
+                                {doc.ext}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-100">
+                                {doc.source}
+                              </span>
+                              <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                                {doc.text}c · {doc.tables}t
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {selectedDocs.length > 0 && (
+                  <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+                    {selectedDocs.map((docName) => (
+                      <span
+                        key={docName}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/12 px-2.5 py-1 font-mono text-[11px] text-cyan-200"
+                      >
+                        <FileText className="h-3 w-3" /> {docName}
+                        <button
+                          type="button"
+                          onClick={() => toggleDoc(docName)}
+                          className="text-cyan-400 hover:text-white"
+                          title={`Remove ${docName}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => { setMentionOpen(true); setMentionQuery(''); setMentionIndex(0); }}
+                      className="rounded-lg border border-dashed border-slate-700 px-2 py-1 font-mono text-[10px] text-slate-400 hover:border-cyan-500/50 hover:text-cyan-300"
+                    >
+                      + @ Add doc
+                    </button>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => { e.preventDefault(); sendMessage(); }}
+                  className="flex items-end gap-2 rounded-2xl border border-slate-700/80 bg-[#121722] p-2 shadow-xl transition focus-within:border-cyan-400/70 focus-within:ring-2 focus-within:ring-cyan-500/15"
                 >
-                  <Send className="h-4 w-4" />
-                </button>
-              </form>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMentionOpen((o) => !o);
+                      setMentionQuery('');
+                      setMentionIndex(0);
+                      composerRef.current?.focus();
+                    }}
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border font-mono text-sm font-bold transition ${
+                      mentionOpen || selectedDocs.length > 0
+                        ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
+                        : 'border-slate-700/80 bg-[#182030] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-300'
+                    }`}
+                    title="Attach one or more documents (@)"
+                  >
+                    @
+                  </button>
+                  <textarea
+                    ref={composerRef}
+                    rows={1}
+                    value={input}
+                    onChange={(e) => handleInputChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (mentionOpen && filteredMentionDocs.length > 0) {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setMentionIndex((i) => (i + 1) % filteredMentionDocs.length);
+                          return;
+                        }
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setMentionIndex((i) => (i - 1 + filteredMentionDocs.length) % filteredMentionDocs.length);
+                          return;
+                        }
+                        if (e.key === 'Enter' || e.key === 'Tab') {
+                          e.preventDefault();
+                          selectDocFromMention(filteredMentionDocs[mentionIndex].source);
+                          return;
+                        }
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setMentionOpen(false);
+                          return;
+                        }
+                      } else if (mentionOpen && e.key === 'Escape') {
+                        e.preventDefault();
+                        setMentionOpen(false);
+                        return;
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        sendMessage();
+                      }
+                    }}
+                    placeholder="Type @ to pick documents (multi-select supported), then ask anything…"
+                    className="max-h-36 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-white placeholder-slate-500 outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={streaming || !input.trim()}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 text-[#080A0F] transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+              </div>
             </div>
           </div>
         )}
@@ -839,7 +1132,7 @@ export default function App() {
                             <button
                               onClick={async () => {
                                 await api.deleteDocument(doc.source);
-                                if (sourceFilter === doc.source) setSourceFilter(null);
+                                setSelectedDocs((prev) => prev.filter((s) => s !== doc.source));
                                 await refreshDocuments();
                               }}
                               className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
@@ -856,13 +1149,19 @@ export default function App() {
 
                         <div className="mt-4 flex gap-1.5">
                           <button
-                            onClick={() => { setSourceFilter(doc.source); setView('chat'); }}
+                            onClick={() => {
+                              setSelectedDocs((prev) => (prev.includes(doc.source) ? prev : [...prev, doc.source]));
+                              setView('chat');
+                            }}
                             className="flex-1 rounded-lg bg-indigo-500/20 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/30"
                           >
-                            Chat
+                            {selectedDocs.includes(doc.source) ? 'Selected' : 'Chat'}
                           </button>
                           <button
-                            onClick={() => { setSourceFilter(doc.source); sendMessage(`Summarize ${doc.source}`); }}
+                            onClick={() => {
+                              setSelectedDocs([doc.source]);
+                              sendMessage(`Summarize ${doc.source}`);
+                            }}
                             className="flex-1 rounded-lg bg-cyan-500/15 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
                           >
                             Summary
